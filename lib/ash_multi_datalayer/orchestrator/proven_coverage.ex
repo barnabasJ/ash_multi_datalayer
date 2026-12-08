@@ -34,6 +34,7 @@ defmodule AshMultiDatalayer.Orchestrator.ProvenCoverage do
   alias AshMultiDatalayer.Capability
   alias AshMultiDatalayer.Coverage
   alias AshMultiDatalayer.Coverage.Invalidation
+  alias AshMultiDatalayer.Coverage.Normaliser
   alias AshMultiDatalayer.DataLayer.Info
   alias AshMultiDatalayer.DataLayer.Query
   alias AshMultiDatalayer.Delegate
@@ -162,30 +163,14 @@ defmodule AshMultiDatalayer.Orchestrator.ProvenCoverage do
 
   # --- inbound changes (notification bridge) ----------------------------
 
-  # A change that bypassed this node's write path invalidates the row's coverage
-  # so the next read fetches it fresh — `forget!/3` is exactly this (epoch bump +
-  # ledger drops + physical eviction via `Invalidation.on_write/4`). Conservative
-  # for updates (drop-then-refetch rather than in-place refresh), which is the
-  # sound reaction under at-most-once notification delivery (RFC open question 7).
+  # A change that bypassed this node's write path excludes the changed ID from
+  # potentially affected coverage, so the next read fetches only that row.
+  # `forget!/3` performs the epoch bump, filter narrowing and physical eviction
+  # via `Invalidation.on_write/4`.
   #
-  # `forget!/3`'s PK-only probe (M3) is a deliberate choice, not an
-  # oversight: an inbound external change has no reliable LOCAL before-image
-  # (this node didn't perform the write), so a covering entry matching the
-  # row's unknown PRIOR state can't be distinguished from one that never
-  # matched it at all without risking a stale-entry survival bug — M3's own
-  # forget_test.exs proves the PK-only probe's conservative "unknown ⇒ drop"
-  # is what correctly drops a covering entry when only the AFTER-image is
-  # known and the row no longer matches that entry's filter (age flips
-  # 5→99, the `age == 5` entry must still be dropped even though the known
-  # after-image doesn't match it either). A more "precise" version using the
-  # real record for both row_before/row_after was tried and reverted: it
-  # regresses exactly that scenario (both sides evaluate the SAME known
-  # record, so a filter neither the before NOR the known-after state
-  # matches survives — the exact bug M3 fixed). See
-  # AshRemote.MultiDatalayer.ChangeNotifierTest's 2 known-failing tests for
-  # the flip side of this trade-off (an unrelated entry can be swept up by
-  # the same conservative drop) — accepted, not fixed here, given the
-  # conflict with M3's own regression coverage.
+  # The PK-only probe is deliberate: an inbound change has no reliable local
+  # before-image. Unknown non-PK fields cause every potentially affected
+  # filter to exclude this ID until an authoritative read resolves it.
   @impl AshMultiDatalayer.Orchestrator
   def handle_external_change(resource, notification) do
     case notification.data do
@@ -581,7 +566,10 @@ defmodule AshMultiDatalayer.Orchestrator.ProvenCoverage do
     case Coverage.covers?(resource, tenant, query) do
       {:ok, _entry} ->
         with {:ok, records} <- Delegate.run_on_layer(query, hd(read_layers)) do
-          emit_read(:hit, query, resource, started, %{})
+          emit_read(:hit, query, resource, started, %{
+            cached_labels: Telemetry.row_labels(records)
+          })
+
           AshMultiDatalayer.Divergence.maybe_sample(query, resource, records)
           {:ok, records}
         end
@@ -614,11 +602,28 @@ defmodule AshMultiDatalayer.Orchestrator.ProvenCoverage do
       needed = Coverage.needed_fields(query, resource)
 
       case Coverage.coverage_split(resource, coverage_tenant(resource, query), needed) do
-        :none -> :none
-        {coverage, complement} -> {:ok, coverage, complement}
+        :none ->
+          :none
+
+        {coverage, complement} ->
+          if coverage_overlaps?(query, resource, coverage),
+            do: {:ok, coverage, complement},
+            else: :none
       end
     else
       :none
+    end
+  end
+
+  # A ledger entry for an unrelated filter is not a useful split. Only skip
+  # when normalisation proves Q ∧ C empty; uncertainty keeps the safe split.
+  defp coverage_overlaps?(_query, _resource, :universe), do: true
+  defp coverage_overlaps?(_query, _resource, :empty), do: false
+
+  defp coverage_overlaps?(query, resource, {:ok, region}) do
+    case Normaliser.normalise(and_filter(query.filter, region), resource) do
+      %{opaque?: false, disjuncts: []} -> false
+      _ -> true
     end
   end
 
@@ -648,7 +653,9 @@ defmodule AshMultiDatalayer.Orchestrator.ProvenCoverage do
 
       emit_read(:partial, query, resource, started, %{
         cached: length(cache_rows),
-        fetched: length(source_rows)
+        fetched: length(source_rows),
+        cached_labels: Telemetry.row_labels(cache_rows),
+        fetched_labels: Telemetry.row_labels(source_rows)
       })
 
       # Backfill/reconcile/record consume the SOURCE-HALF rows only, never
@@ -737,8 +744,34 @@ defmodule AshMultiDatalayer.Orchestrator.ProvenCoverage do
           {:error, error}
       end
     else
-      {:miss, reason} ->
-        source_read(query, resource, read_layers, reason, coverage_epoch(resource, query))
+      {:miss, _reason} ->
+        # The row set can still be split when the requested calculation is
+        # locally evaluatable. Fetch only the uncovered rows, then ask the
+        # authority for any source-only computed values by primary key.
+        with {:ok, rows} <- coverage_read(cache_query, resource, read_layers) do
+          case AshMultiDatalayer.ValueMerge.merge(
+                 source_query,
+                 rows,
+                 resource,
+                 read_source_layer(resource)
+               ) do
+            {:ok, merged} ->
+              ensure_source_aggregates_resolved!(source_query, merged)
+              {:ok, merged}
+
+            :stale_cache ->
+              source_read(
+                query,
+                resource,
+                read_layers,
+                :stale_cache,
+                coverage_epoch(resource, query)
+              )
+
+            {:error, error} ->
+              {:error, error}
+          end
+        end
 
       {:error, error} ->
         {:error, error}
@@ -761,7 +794,12 @@ defmodule AshMultiDatalayer.Orchestrator.ProvenCoverage do
       # merged_read's own :stale_cache/:miss fallbacks (they call
       # source_read/5 too) — one insertion point for all of them.
       ensure_source_aggregates_resolved!(fetch_query, records)
-      emit_read(:miss, query, resource, started, %{reason: miss_reason})
+
+      emit_read(:miss, query, resource, started, %{
+        reason: miss_reason,
+        fetched_labels: Telemetry.row_labels(records)
+      })
+
       maybe_backfill(query, resource, read_layers, records, epoch0)
       {:ok, records}
     end
@@ -821,26 +859,15 @@ defmodule AshMultiDatalayer.Orchestrator.ProvenCoverage do
           :ok ->
             case reconcile(query, resource, earlier_layers, source_rows, opts[:complement]) do
               :ok ->
-                case Coverage.record(
-                       resource,
-                       coverage_tenant(resource, query),
-                       query,
-                       epoch0,
-                       probe
-                     ) do
-                  :ok ->
-                    emit_read(:backfill, query, resource, started, %{records: length(source_rows)})
-
-                  :skipped ->
-                    :ok
-
-                  :epoch_moved ->
-                    evict_backfilled_rows(earlier_layers, resource, source_rows, query)
-
-                    Telemetry.read(:backfill_aborted, resource, query, %{}, %{
-                      reason: :epoch_moved_at_record
-                    })
-                end
+                record_backfill(
+                  query,
+                  resource,
+                  earlier_layers,
+                  source_rows,
+                  epoch0,
+                  probe,
+                  started
+                )
 
               {:error, :reconcile_scan_failed} ->
                 :ok
@@ -858,6 +885,23 @@ defmodule AshMultiDatalayer.Orchestrator.ProvenCoverage do
     end
 
     :ok
+  end
+
+  defp record_backfill(query, resource, earlier_layers, source_rows, epoch0, probe, started) do
+    case Coverage.record(resource, coverage_tenant(resource, query), query, epoch0, probe) do
+      :ok ->
+        emit_read(:backfill, query, resource, started, %{records: length(source_rows)})
+
+      :skipped ->
+        :ok
+
+      :epoch_moved ->
+        evict_backfilled_rows(earlier_layers, resource, source_rows, query)
+
+        Telemetry.read(:backfill_aborted, resource, query, %{}, %{
+          reason: :epoch_moved_at_record
+        })
+    end
   end
 
   # Reconcile-on-record (C4, defense in depth): deletes cached rows matching

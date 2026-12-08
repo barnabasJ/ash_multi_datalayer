@@ -1,7 +1,6 @@
 import Config
 
-# Preserve string validation semantics from Ash versions before 3.40.
-config :ash, default_string_length_count: :mixed
+config :ash, default_string_length_count: :codepoints
 
 # The generated client resources reach the backend via ash_remote; base_url is
 # resolved lazily at call time so one build works across environments.

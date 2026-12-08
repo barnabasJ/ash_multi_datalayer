@@ -1,7 +1,6 @@
 import Config
 
-# Preserve string validation semantics from Ash versions before 3.40.
-config :ash, default_string_length_count: :mixed
+config :ash, default_string_length_count: :codepoints
 
 config :todo_server,
   ash_domains: [TodoServer.Domain],
