@@ -155,5 +155,5 @@ manifest (an entity you changed, or one the server removed) is reported as a
 warning — add `--interactive` to `mix ash_remote.gen` to resolve each one
 interactively instead.
 
-> `ash` comes from Hex (`~> 3.29`, for `Ash.Info.Manifest`); `ash_remote` is a
+> `ash` comes from Hex (`~> 3.39 and >= 3.39.2`, for `Ash.Info.Manifest`); `ash_remote` is a
 > relative path dep (`../../../ash_remote`); `ash_multi_datalayer` is the repo root (`../..`).

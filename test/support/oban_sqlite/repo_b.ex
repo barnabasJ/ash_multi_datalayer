@@ -8,5 +8,7 @@ defmodule AshMultiDatalayer.Test.ObanSqlite.SkeletonRepoB do
   """
   use AshSqlite.Repo, otp_app: :ash_multi_datalayer
 
+  def min_sqlite_version, do: %Version{major: 3, minor: 38, patch: 0}
+
   def installed_extensions, do: []
 end

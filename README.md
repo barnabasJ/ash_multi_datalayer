@@ -76,6 +76,10 @@ def deps do
 end
 ```
 
+Requires Ash 3.39.2 or newer in the 3.x series. Ash 3.40 also requires an
+explicit `:default_string_length_count` setting when using string length
+constraints or validations; see [Ash compatibility configuration](https://hexdocs.pm/ash/backwards-compatibility-config.html#default_string_length_count).
+
 v1 is single-node only; acknowledge this in `config/config.exs`:
 
 ```elixir

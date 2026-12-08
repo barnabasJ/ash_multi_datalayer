@@ -7,6 +7,22 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Refresh all dependency lockfiles to current compatible releases, including
+  Ash 3.40.0, AshPostgres 2.16.0, AshSqlite 0.3.1, AshOban 0.10.3,
+  Oban 2.24.2, Ecto SQL 3.15.0, Ecto SQLite3 0.27.0, and Igniter 0.9.0.
+- Adapt capability checks to Ash's earlier transaction-capability lookup and
+  migrate example resources to the current AshRemote DSL extension.
+- Update snooze integration assertions for Oban 2.24's attempt-preserving
+  behavior; snoozing continues to consume no retry budget.
+
+### Security
+
+- Require Ash >= 3.39.2 within 3.x, the patched minimum for
+  [GHSA-q472-8jmg-pv57](https://github.com/ash-project/ash/security/advisories/GHSA-q472-8jmg-pv57).
+  Use of the affected generic-action transaction hooks has not been verified.
+
 ### Added
 
 - Initial implementation of `AshMultiDatalayer.DataLayer` — an `Ash.DataLayer`

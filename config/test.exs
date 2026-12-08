@@ -1,5 +1,8 @@
 import Config
 
+# Preserve string validation semantics from Ash versions before 3.40.
+config :ash, default_string_length_count: :mixed
+
 config :ash_multi_datalayer, :assume_single_node, true
 config :ash_multi_datalayer, ecto_repos: [AshMultiDatalayer.TestRepo]
 

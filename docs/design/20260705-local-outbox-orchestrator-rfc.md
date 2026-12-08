@@ -263,9 +263,9 @@ The `:flush` action on an entry, executed inside the Oban worker:
      insertion), if any.
    - **Offline-class error** (connection refused, host unreachable, DNS failure
      — the target is not _reachable_, as opposed to reachable but misbehaving) →
-     `{:snooze, interval}`. Verified against the Oban 2.23 engine source (Basic,
-     delegated unchanged by Lite): `snooze_job` re-schedules the job **and
-     increments `max_attempts`**, so snoozing costs zero retry budget. A device
+     `{:snooze, interval}`. In Oban 2.24, `snooze_job` re-schedules the job,
+     rolls back `attempt`, and leaves `max_attempts` unchanged, so snoozing
+     costs zero retry budget. (Oban 2.23 instead incremented `max_attempts`.) A device
      that goes offline without anyone calling `pause_sync/1` therefore retries
      gently forever and parks nothing — being paused is a battery/UX nicety,
      never a correctness requirement.

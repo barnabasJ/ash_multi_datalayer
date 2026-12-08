@@ -68,33 +68,20 @@ defmodule AshMultiDatalayer.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      {:ash, "~> 3.29"},
+      {:ash, "~> 3.39 and >= 3.39.2"},
       {:spark, "~> 2.0"},
       # Optional: only needed when AshPostgres.DataLayer is used as a layer.
       {:ash_postgres, "~> 2.0", optional: true},
       {:ecto_sql, "~> 3.10", optional: true},
       {:postgrex, ">= 0.0.0", optional: true},
       # LocalOutbox strategy stack — optional, required only by
-      # `AshMultiDatalayer.Orchestrator.LocalOutbox` and its tests. Exact-pinned
-      # like `crux`. NB: `ecto_sqlite3` is pinned to 0.24.1, NOT the plan's
-      # original ≤0.22.0 offline-cache figure: 0.22.0 caps `decimal` at `< 3.0`
-      # (the CVE-affected range), which cannot coexist with ash 3.29 → ecto 3.14
-      # → `decimal ~> 3.0`. 0.24.1 requires `decimal ~> 3.0` and resolves
-      # cleanly. See the plan's Phase 2 Addendum.
-      {:oban, "2.23.0", optional: true},
-      {:ash_oban, "0.8.10", optional: true},
-      {:ash_sqlite, "0.2.17", optional: true},
-      {:ecto_sqlite3, "0.24.1", optional: true},
-      # Powers the Phase 3 install/gen.outbox generators. Optional — only the
-      # mix tasks need it; runtime code never does.
-      {:igniter, "0.8.2", optional: true},
-      # P5: was `"0.1.3", override: true` — `override: true` makes the
-      # package unbuildable via `mix hex.build` (Hex rejects an override
-      # dependency in a publishable package), and the exact pin
-      # over-constrains consumers beyond what ash itself requires
-      # transitively (`>= 0.1.2 and < 1.0.0-0`). `~> 0.1` is satisfied by
-      # the already-locked 0.1.3 (no re-resolution needed) while leaving
-      # consumers free to pick any compatible 0.1.x.
+      # `AshMultiDatalayer.Orchestrator.LocalOutbox` and its tests.
+      {:oban, "2.24.2", optional: true},
+      {:ash_oban, "0.10.3", optional: true},
+      {:ash_sqlite, "0.3.1", optional: true},
+      {:ecto_sqlite3, "0.27.0", optional: true},
+      # Powers the install/gen.outbox generators; unused at runtime.
+      {:igniter, "0.9.0", optional: true},
       {:crux, "~> 0.1"},
       # No :only restriction — ash 3.29+ depends on stream_data in all envs.
       {:stream_data, "~> 1.0"},

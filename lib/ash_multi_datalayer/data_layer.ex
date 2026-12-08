@@ -284,9 +284,15 @@ defmodule AshMultiDatalayer.DataLayer do
   def can?(resource, feature) do
     {orchestrator, _opts} = Info.orchestrator(resource)
 
-    case orchestrator.can?(resource, feature) do
-      :default -> default_can?(resource, feature)
-      answer when is_boolean(answer) -> answer
+    # Ash asks for capabilities during transformation, before our verifier can
+    # report invalid orchestrator modules with a useful DSL diagnostic.
+    if Code.ensure_loaded?(orchestrator) and function_exported?(orchestrator, :can?, 2) do
+      case orchestrator.can?(resource, feature) do
+        :default -> default_can?(resource, feature)
+        answer when is_boolean(answer) -> answer
+      end
+    else
+      false
     end
   end
 

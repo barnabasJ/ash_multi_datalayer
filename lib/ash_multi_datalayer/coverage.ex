@@ -623,7 +623,7 @@ defmodule AshMultiDatalayer.Coverage do
   # `@doc false` and public only so `AshMultiDatalayer.TestSupport.touch_entry!/3`
   # has a deterministic seam to test this race's fix without a scheduler.
   @spec touch(module(), term(), Entry.t()) :: boolean()
-  def touch(resource, tenant, entry) do
+  def touch(resource, tenant, %Entry{} = entry) do
     table = TableOwner.table_name(resource)
 
     :ets.update_element(

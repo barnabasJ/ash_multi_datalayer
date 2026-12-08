@@ -36,7 +36,7 @@ defmodule TodoServer.MixProject do
 
   defp deps do
     [
-      {:ash, "~> 3.29"},
+      {:ash, "~> 3.39 and >= 3.39.2"},
       # ash_remote provides the server-side RPC router + manifest (the shared core).
       {:ash_remote, github: "barnabasJ/ash_remote"},
       {:simple_sat, "~> 0.1"},

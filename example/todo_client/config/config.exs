@@ -1,5 +1,8 @@
 import Config
 
+# Preserve string validation semantics from Ash versions before 3.40.
+config :ash, default_string_length_count: :mixed
+
 # The generated client resources reach the backend via ash_remote; base_url is
 # resolved lazily at call time so one build works across environments.
 config :ash_remote, base_url: System.get_env("TODO_SERVER_URL", "http://127.0.0.1:4020")
